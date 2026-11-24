@@ -18,7 +18,7 @@ KP, KD = 40.0, 1.0      # joint stiffness (N·m/rad) and damping (N·m·s/rad)
 DT = 0.002              # 500 Hz, like the real robot's control loop
 RAMP_S = 2.0            # seconds to raise the arm, and to lower it at the end
 WAVE_S = 6.0            # seconds of waving
-WAVE_HZ = 1.0           # waves per second
+WAVE_HZ = 2.0           # waves per second
 WAVE_AMP = 0.3          # radians each side
 
 state = None
