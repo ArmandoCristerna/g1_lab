@@ -25,7 +25,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'arm_monitor = g1_tools.arm_monitor:main'
+            'arm_monitor = g1_tools.arm_monitor:main',
+            'foot_finder = g1_tools.foot_finder:main',
         ],
     },
 )
