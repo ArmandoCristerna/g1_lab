@@ -57,6 +57,10 @@ R_WRIST_PITCH = 27
 SALUTE = {R_SHOULDER_PITCH: -0.89, R_SHOULDER_ROLL: -1.0, R_SHOULDER_YAW: -0.17, R_ELBOW: -0.5,
           R_WRIST_PITCH: -0.74}
 
+# Shrug ("I don't know"): elbows by the sides, forearms swing out to the sides, palms up.
+SHRUG = {L_SHOULDER_PITCH: -0.2, L_SHOULDER_ROLL: 0.25, L_SHOULDER_YAW: 0.6, L_ELBOW: -0.2, L_WRIST_ROLL: -PALM_UP,
+         R_SHOULDER_PITCH: -0.2, R_SHOULDER_ROLL: -0.25, R_SHOULDER_YAW: -0.6, R_ELBOW: -0.2, R_WRIST_ROLL: PALM_UP}
+
 GESTURES = {
     "bow": [
         (1.5, {WAIST_PITCH: 0.5}),     # lean forward (positive waist pitch = forward)
@@ -76,6 +80,11 @@ GESTURES = {
         (0.6, SALUTE),                  # sharp raise
         (2.0, SALUTE),                  # hold
         (0.8, {}),                      # arm back down
+    ],
+    "shrug": [
+        (0.8, SHRUG),                   # open the arms, palms up
+        (1.2, SHRUG),                   # hold
+        (0.8, {}),                      # arms back down
     ],
 }
 
