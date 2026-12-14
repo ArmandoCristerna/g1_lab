@@ -33,6 +33,24 @@ KD[0:15] = 3.0
 THUMB = {R_SHOULDER_PITCH: -0.5, R_SHOULDER_ROLL: -0.2, R_ELBOW: 1.0}
 THUMB_PUMP = {**THUMB, R_SHOULDER_PITCH: -0.3}   # same pose with the arm a little lower
 
+# Dance: sway the waist left and right while the arms take turns going up, elbows bent.
+DANCE_A = {WAIST_YAW: 0.35, R_SHOULDER_PITCH: -0.8, R_SHOULDER_ROLL: -0.2, R_ELBOW: 1.0,
+           L_SHOULDER_PITCH: -0.1, L_SHOULDER_ROLL: 0.2, L_ELBOW: 1.0}
+DANCE_B = {WAIST_YAW: -0.35, R_SHOULDER_PITCH: -0.1, R_SHOULDER_ROLL: -0.2, R_ELBOW: 1.0,
+           L_SHOULDER_PITCH: -0.8, L_SHOULDER_ROLL: 0.2, L_ELBOW: 1.0}
+BEAT = 0.4                  # seconds per move
+
+# 6-7: both forearms forward like holding two trays, hands take turns going up and down.
+SIX = {L_SHOULDER_PITCH: -0.3, L_SHOULDER_ROLL: 0.15, L_ELBOW: 0.3,
+       R_SHOULDER_PITCH: -0.3, R_SHOULDER_ROLL: -0.15, R_ELBOW: 0.9}
+SEVEN = {**SIX, L_ELBOW: 0.9, R_ELBOW: 0.3}
+# Turn both forearms so the palms face up. Left and right are mirror images, so the signs are opposite.
+L_WRIST_ROLL, R_WRIST_ROLL = 19, 26
+PALM_UP = 1.57              # 90 degrees
+SIX[L_WRIST_ROLL], SIX[R_WRIST_ROLL] = -PALM_UP, PALM_UP
+SEVEN[L_WRIST_ROLL], SEVEN[R_WRIST_ROLL] = -PALM_UP, PALM_UP
+SIX_SEVEN_BEAT = 0.45       # a relaxed bounce
+
 GESTURES = {
     "bow": [
         (1.5, {WAIST_PITCH: 0.5}),     # lean forward (positive waist pitch = forward)
@@ -46,6 +64,8 @@ GESTURES = {
         (1.5, THUMB),                   # hold it
         (1.0, {}),                      # arm back down
     ],
+    "dance": [(1.0, DANCE_A)] + [(BEAT, DANCE_B), (BEAT, DANCE_A)] * 4 + [(1.0, {})],
+    "six_seven": [(1.0, SIX)] + [(SIX_SEVEN_BEAT, SEVEN), (SIX_SEVEN_BEAT, SIX)] * 6 + [(1.0, {})],
 }
 
 state = None
