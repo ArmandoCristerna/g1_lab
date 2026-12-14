@@ -51,6 +51,12 @@ SIX[L_WRIST_ROLL], SIX[R_WRIST_ROLL] = -PALM_UP, PALM_UP
 SEVEN[L_WRIST_ROLL], SEVEN[R_WRIST_ROLL] = -PALM_UP, PALM_UP
 SIX_SEVEN_BEAT = 0.45       # a relaxed bounce
 
+# Military salute: right fingertips at the right brow, elbow out to the side.
+# Angles found with an optimizer on the G1 model (g1_29dof.xml), like IK in Week 5.
+R_WRIST_PITCH = 27
+SALUTE = {R_SHOULDER_PITCH: -0.89, R_SHOULDER_ROLL: -1.0, R_SHOULDER_YAW: -0.17, R_ELBOW: -0.5,
+          R_WRIST_PITCH: -0.74}
+
 GESTURES = {
     "bow": [
         (1.5, {WAIST_PITCH: 0.5}),     # lean forward (positive waist pitch = forward)
@@ -66,6 +72,11 @@ GESTURES = {
     ],
     "dance": [(1.0, DANCE_A)] + [(BEAT, DANCE_B), (BEAT, DANCE_A)] * 4 + [(1.0, {})],
     "six_seven": [(1.0, SIX)] + [(SIX_SEVEN_BEAT, SEVEN), (SIX_SEVEN_BEAT, SIX)] * 6 + [(1.0, {})],
+    "salute": [
+        (0.6, SALUTE),                  # sharp raise
+        (2.0, SALUTE),                  # hold
+        (0.8, {}),                      # arm back down
+    ],
 }
 
 state = None
@@ -102,6 +113,9 @@ def measured(joints):
 
 if __name__ == "__main__":
     name = sys.argv[1] if len(sys.argv) > 1 else "bow"
+    if name == "try":       # test a pose from the command line, e.g.  python gestures.py try 22=-0.8 25=1.6
+        test = {int(a.split("=")[0]): float(a.split("=")[1]) for a in sys.argv[2:]}
+        GESTURES["try"] = [(1.0, test), (3.0, test), (1.0, {})]     # move there, hold 3 s, go back
     if name not in GESTURES:
         print("unknown gesture", name, "- choose one of:", ", ".join(GESTURES))
         sys.exit(1)
