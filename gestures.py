@@ -29,11 +29,22 @@ KD[0:15] = 3.0
 
 # A keyframe is (seconds to get there, {joint: angle in radians}).
 # Joints not named stay where they were at the start. {} means "back to the start pose".
+# Right arm: upper arm a bit forward and out, forearm bent up, like holding up a thumb.
+THUMB = {R_SHOULDER_PITCH: -0.5, R_SHOULDER_ROLL: -0.2, R_ELBOW: 1.0}
+THUMB_PUMP = {**THUMB, R_SHOULDER_PITCH: -0.3}   # same pose with the arm a little lower
+
 GESTURES = {
     "bow": [
         (1.5, {WAIST_PITCH: 0.5}),     # lean forward (positive waist pitch = forward)
         (1.0, {WAIST_PITCH: 0.5}),     # hold the bow
         (1.5, {}),                      # stand back up
+    ],
+    "thumbs_up": [
+        (1.0, THUMB),                   # raise the arm
+        (0.3, THUMB_PUMP),              # small pump down ...
+        (0.3, THUMB),                   # ... and back up
+        (1.5, THUMB),                   # hold it
+        (1.0, {}),                      # arm back down
     ],
 }
 
