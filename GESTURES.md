@@ -10,6 +10,7 @@ My first own project after the IST5930 labs: the Unitree G1 humanoid does a **bo
 | `bow` | waist pitch (joint 14) | about 30° target, the waist joint's limit is ±0.52 rad |
 | `thumbs_up` | right shoulder + elbow | raise, small pump, hold |
 | `dance` | waist yaw + both arms | sway left/right, arms take turns, 0.4 s per beat |
+| `six_seven` | both shoulders, elbows + wrist roll | the 6-7 meme: palms up, hands take turns going up and down |
 
 ## What I learned
 - **Stiffness vs. gravity:** with waist KP 200 the bow stopped 0.075 rad short of its target. Doubling KP to 400 cut the error to 0.027 rad. A pure P controller needs some error to make the torque that holds the upper body up (torque ≈ KP × error). Gravity compensation through the `tau` field would remove the rest.
