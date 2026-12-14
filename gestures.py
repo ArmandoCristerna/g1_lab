@@ -1,0 +1,104 @@
+"""Make the G1 do gestures in Unitree's simulator. Simulator only.
+
+Run the simulator first (with the elastic band on), then:  python gestures.py bow
+Each gesture is a list of keyframes. The script moves smoothly from one keyframe to the next.
+"""
+import sys
+import time
+
+import numpy as np
+from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelPublisher, ChannelSubscriber
+from unitree_sdk2py.idl.default import unitree_hg_msg_dds__LowCmd_
+from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowCmd_, LowState_
+from unitree_sdk2py.utils.crc import CRC
+
+NUM_MOTORS = 29
+DT = 0.002                  # 500 Hz, like wave.py
+
+# Joint numbers of the 29-motor G1 (same numbering as wave.py: right shoulder pitch is 22)
+WAIST_YAW, WAIST_ROLL, WAIST_PITCH = 12, 13, 14
+L_SHOULDER_PITCH, L_SHOULDER_ROLL, L_SHOULDER_YAW, L_ELBOW = 15, 16, 17, 18
+R_SHOULDER_PITCH, R_SHOULDER_ROLL, R_SHOULDER_YAW, R_ELBOW = 22, 23, 24, 25
+
+# Stiffness per joint. The waist carries the whole upper body, so it needs much more than an arm.
+KP = np.full(NUM_MOTORS, 40.0)
+KP[0:12] = 100.0            # legs
+KP[12:15] = 400.0           # waist
+KD = np.full(NUM_MOTORS, 1.0)
+KD[0:15] = 3.0
+
+# A keyframe is (seconds to get there, {joint: angle in radians}).
+# Joints not named stay where they were at the start. {} means "back to the start pose".
+GESTURES = {
+    "bow": [
+        (1.5, {WAIST_PITCH: 0.5}),     # lean forward (positive waist pitch = forward)
+        (1.0, {WAIST_PITCH: 0.5}),     # hold the bow
+        (1.5, {}),                      # stand back up
+    ],
+}
+
+state = None
+
+
+def on_state(msg: LowState_):
+    global state
+    state = msg
+
+
+def smooth(s):
+    """0 -> 1 with a gentle start and stop, so the robot doesn't jerk."""
+    return s * s * (3 - 2 * s)
+
+
+def pose(q0, joints):
+    q = q0.copy()
+    for j, angle in joints.items():
+        q[j] = angle
+    return q
+
+
+def send(pub, cmd, crc, q, kp):
+    for i in range(NUM_MOTORS):
+        m = cmd.motor_cmd[i]
+        m.mode, m.q, m.dq, m.tau, m.kp, m.kd = 1, float(q[i]), 0.0, 0.0, float(kp[i]), float(KD[i])
+    cmd.crc = crc.Crc(cmd)                   # the real robot drops commands with a wrong checksum
+    pub.Write(cmd)
+
+
+def measured(joints):
+    return {j: round(state.motor_state[j].q, 3) for j in joints}
+
+
+if __name__ == "__main__":
+    name = sys.argv[1] if len(sys.argv) > 1 else "bow"
+    if name not in GESTURES:
+        print("unknown gesture", name, "- choose one of:", ", ".join(GESTURES))
+        sys.exit(1)
+
+    # Domain 1 on "lo" reaches only the simulator on this computer. Never point this at a real robot.
+    ChannelFactoryInitialize(1, "lo")
+    pub = ChannelPublisher("rt/lowcmd", LowCmd_)
+    pub.Init()
+    sub = ChannelSubscriber("rt/lowstate", LowState_)
+    sub.Init(on_state, 10)
+    while state is None:
+        print("waiting for rt/lowstate ... is the simulator running?")
+        time.sleep(1.0)
+
+    q0 = np.array([state.motor_state[i].q for i in range(NUM_MOTORS)])   # start pose
+    cmd, crc = unitree_hg_msg_dds__LowCmd_(), CRC()
+    print("doing:", name)
+    q_from = q0
+    for k, (seconds, joints) in enumerate(GESTURES[name]):
+        q_to = pose(q0, joints)
+        t0 = time.perf_counter()
+        while (t := time.perf_counter() - t0) < seconds:
+            send(pub, cmd, crc, q_from + smooth(t / seconds) * (q_to - q_from), KP)
+            time.sleep(DT)
+        print(f"keyframe {k + 1}: wanted {joints or 'start pose'}  measured {measured(joints or {WAIST_PITCH: 0})}")
+        q_from = q_to
+
+    for _ in range(50):                      # damping mode at the end, as in wave.py
+        send(pub, cmd, crc, np.zeros(NUM_MOTORS), np.zeros(NUM_MOTORS))
+        time.sleep(DT)
+    print("done: motors are in damping mode")
