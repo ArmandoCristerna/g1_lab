@@ -10,6 +10,8 @@ This script swaps in the measured Steelcase Shortcut chair and runs the same pol
   python chair_test.py --video push.mp4            save a video
 
   python chair_test.py --live --fix                the robot checks the table before it says DONE
+  python chair_test.py --live --fix --lift 5 --speed 0.3    also lift the hands 5 cm, and walk slower
+                                                   (best for the Shortcut chair, not the training chair)
 
 Try your own experiment:
   --mass 15        chair weight in kg
@@ -201,8 +203,11 @@ class CarefulWorld(deploy.WorldModel):
 
 
 class CarefulPlanner(deploy.P.ChairPlanner):
+    last = None
+
     def reset(self):
         super().reset()
+        CarefulPlanner.last = self
         self.recent = []
         self.passed_waypoint = False
 
@@ -234,6 +239,50 @@ class CarefulPlanner(deploy.P.ChairPlanner):
 
 
 class CarefulSim(Sim):
+    # --lift: the trained policy rests its hands on the chair's side wings. We can't retrain it here,
+    # so we add a small arm correction (IK, like reach.py) that raises both palms while it grips and
+    # pushes. read() hides the correction from the policy, so it still sees the arm pose it expects.
+    lift = 0.0      # meters
+
+    def __init__(self, policy, *a, **k):
+        super().__init__(policy, *a, **k)
+        self.extra = np.zeros(policy.n)     # joint angles added to the arms
+        self.fade = 0.0                     # 0 = off, 1 = full lift
+        joints = ("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow")
+        self.arms = [[policy.joint_names.index(f"{side}_{j}_joint") for j in joints] for side in ("left", "right")]
+
+    def read(self):
+        s = super().read()
+        s.q = s.q - self.extra
+        return s
+
+    def lift_angles(self, q_target):
+        """Which arm angles raise each palm straight up by `lift`?"""
+        kin = LegKinematics.last
+        m, data = kin.m, kin.d
+        saved = data.qpos.copy()
+        data.qpos[kin.qadr] = q_target
+        mujoco.mj_kinematics(m, data)
+        mujoco.mj_comPos(m, data)
+        angles = np.zeros(len(q_target))
+        for palm, arm in zip(kin.palms, self.arms):
+            J = np.zeros((3, m.nv))
+            mujoco.mj_jacSite(m, data, J, None, palm)       # how the palm moves when each joint moves
+            J = J[:, self.dadr[arm]]
+            up = np.array([0, 0, self.fade * self.lift])
+            angles[arm] = np.clip(J.T @ np.linalg.solve(J @ J.T + 1e-3 * np.eye(3), up), -0.8, 0.8)
+        data.qpos[:] = saved
+        mujoco.mj_kinematics(m, data)
+        return angles
+
+    def write(self, q_target, kp, kd):
+        busy = not self.gantry and CarefulPlanner.last.phase in (deploy.P.GRIP, deploy.P.PUSH)
+        self.fade = float(np.clip(self.fade + (1 if busy else -1) * deploy.POLICY_DT / 0.6, 0, 1))
+        goal = self.lift_angles(q_target) if self.lift and self.fade else np.zeros(len(q_target))
+        self.extra = 0.8 * self.extra + 0.2 * goal          # smooth, no jumps
+        kin = LegKinematics.last
+        super().write(np.clip(q_target + self.extra, kin.q_lo, kin.q_hi), kp, kd)
+
     def detections(self, kin, world, rng):
         """Drop table tags that are hidden behind the chair, the hands or the arms."""
         T_cam = self.truth()[2] @ kin.T_yaw_cam()
@@ -268,25 +317,32 @@ def main():
     ap.add_argument("--friction", type=float, help="caster friction")
     ap.add_argument("--no-wings", action="store_true", help="remove the Shortcut's side wings")
     ap.add_argument("--fix", action="store_true", help="check the table before saying DONE")
+    ap.add_argument("--lift", type=float, default=0.0, help="raise the hands this many cm (needs --fix)")
+    ap.add_argument("--speed", type=float, default=0.0, help="top walking speed in m/s (0 = normal)")
     ap.add_argument("--video", help="save an mp4 (one seed)")
     ap.add_argument("--talk", action="store_true", help="print the phase every second")
     a = ap.parse_args()
+    if a.lift and not a.fix:
+        ap.error("--lift needs --fix")
+    if not 0 <= a.lift <= 15:
+        ap.error("--lift must be between 0 and 15 cm")
 
     deploy.SCENE_XML = build_scene(a.chair, a.mass, a.friction, a.no_wings, a.fix)
     deploy.SimBackend = CarefulSim if a.fix else Sim
     if a.fix:
         deploy.Kinematics, deploy.WorldModel = LegKinematics, CarefulWorld
         deploy.P.ChairPlanner = CarefulPlanner
+        CarefulSim.lift = a.lift / 100
     Sim.live = a.live
-    claimed = wins = 0
-    print(f"chair: {a.chair}   level: {a.level}   fix: {'ON' if a.fix else 'off'}")
+    claimed = wins = falls = 0
+    print(f"chair: {a.chair}   level: {a.level}   fix: {'ON' if a.fix else 'off'}   lift: {a.lift:g} cm   top speed: {a.speed or 'normal'}")
     try:
         for seed in range(a.seed, a.seed + a.seeds):
             args = argparse.Namespace(
                 policy=os.path.join(CHAIR_REPO, "policies", "chair-push-v10.onnx"),
                 tags=os.path.join(CHAIR_REPO, "deploy", "tags_sim_planned.yaml"),
                 sim=True, net=None, command="planner", udp_port=9870, seed=seed, level=a.level,
-                duration=a.duration, max_speed=0.0, video=a.video, log=None)
+                duration=a.duration, max_speed=a.speed, video=a.video, log=None)
             quiet = contextlib.nullcontext() if (a.live or a.talk) else contextlib.redirect_stdout(io.StringIO())
             with quiet:
                 ok, reason = deploy.run(args)
@@ -294,6 +350,7 @@ def main():
             really = gap < 0.08 and abs(side) < 0.40 and abs(yaw) < 23 and Sim.last.max_tilt < 45
             claimed += bool(ok)
             wins += really
+            falls += Sim.last.max_tilt > 45
             print(f"seed {seed}: robot says {'DONE' if ok else 'not done':8s} "
                   f"really {'DONE' if really else 'NOT DONE':8s} | "
                   f"chair moved {moved:.2f} m, {gap * 100:+.0f} cm from goal, {side * 100:+.0f} cm sideways, "
@@ -307,7 +364,7 @@ def main():
     finally:
         os.unlink(deploy.SCENE_XML)
     if a.seeds > 1:
-        print(f"TOTAL: robot says {claimed}/{a.seeds}, really {wins}/{a.seeds}")
+        print(f"TOTAL: robot says {claimed}/{a.seeds}, really {wins}/{a.seeds}, falls {falls}")
 
 
 if __name__ == "__main__":
